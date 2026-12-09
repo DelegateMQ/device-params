@@ -44,7 +44,7 @@ jobs:
             -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard \
             -std=gnu++17 -DDMQ_THREAD_NONE \
             -c -Os --specs=nano.specs -fno-exceptions -fno-use-cxa-atexit -Wall -Wextra \
-            -I . -I _deps/delegatemq/src/delegate-mq \
+            -I . -I _deps/delegatemq/src \
             -o "/tmp/$(basename "$f").o"
         done
         arm-none-eabi-size /tmp/*.o

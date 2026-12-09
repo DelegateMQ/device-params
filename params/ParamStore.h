@@ -42,9 +42,9 @@
 
 #include "Param.h"
 #include "backends/IBackend.h"
-#include "DelegateMQ.h"
-#include "extras/util/Timer.h"
-#include "extras/util/Fault.h"
+#include "delegate-mq/DelegateMQ.h"
+#include "delegate-mq/extras/util/Timer.h"
+#include "delegate-mq/extras/util/Fault.h"
 #include <array>
 #include <atomic>
 #include <chrono>

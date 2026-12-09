@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-project(DeviceParams VERSION 1.0.0 LANGUAGES C CXX)
+project(DeviceParams VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
@@ -43,7 +43,7 @@ else()
 endif()
 
 # DelegateMQ release to build against (.github/workflows/embedded.yml reads it too)
-set(DMQ_GIT_TAG "v3.1.0" CACHE STRING "DelegateMQ release tag (or branch) to fetch")
+set(DMQ_GIT_TAG "v4.0.0" CACHE STRING "DelegateMQ release tag (or branch) to fetch")
 
 include(FetchContent)
 FetchContent_Declare(
