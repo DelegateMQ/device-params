@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -41,6 +42,41 @@ struct Rng {
     explicit Rng(uint32_t seed) : gen(seed) {}
     uint32_t Next(uint32_t n) { return std::uniform_int_distribution<uint32_t>(0, n - 1)(gen); }
     bool Chance(double p) { return std::uniform_real_distribution<double>(0.0, 1.0)(gen) < p; }
+};
+
+// DelegateMQ reports every message a thread drops through dmq::SetErrorHandler().
+// The remote tests drop on purpose (FullPolicy::DROP under a flood, threads
+// exiting with messages queued), so they count those errors and treat any
+// other error as a failure.
+std::atomic<size_t> s_threadDrops{ 0 };
+std::atomic<size_t> s_unexpectedErrors{ 0 };
+
+void OnChaosError(const dmq::ErrorEvent& e)
+{
+    if (e.source == dmq::ErrorSource::THREAD &&
+        (e.code == static_cast<int>(dmq::ThreadError::QUEUE_DROPPED) ||
+         e.code == static_cast<int>(dmq::ThreadError::DISCARDED) ||
+         e.code == static_cast<int>(dmq::ThreadError::NOT_RUNNING))) {
+        s_threadDrops++;
+        return;
+    }
+    if (s_unexpectedErrors++ == 0)
+        std::printf("  unexpected DelegateMQ error: %s %d (aux %d, %s)\n", dmq::ErrorSourceName(e.source),
+                    e.code, e.aux, e.name ? e.name : "-");
+}
+
+// Installs OnChaosError for one test and restores the previous handler
+struct ChaosErrorScope {
+    dmq::ErrorHandler prev;
+    ChaosErrorScope() : prev(dmq::GetErrorHandler())
+    {
+        s_threadDrops = 0;
+        s_unexpectedErrors = 0;
+        dmq::SetErrorHandler(&OnChaosError);
+    }
+    ~ChaosErrorScope() { dmq::SetErrorHandler(prev); }
+    ChaosErrorScope(const ChaosErrorScope&) = delete;
+    ChaosErrorScope& operator=(const ChaosErrorScope&) = delete;
 };
 
 bool Same(const Value& a, const Value& b)
@@ -397,6 +433,7 @@ static void ChaosConcurrentStore(uint32_t seed, int scale)
 static void ChaosRemote(uint32_t seed, int scale)
 {
     Watchdog wd("ChaosRemote", 120s);
+    ChaosErrorScope errors;
     dmq::databus::DataBus::ResetForTesting();
 
     ParamStore store(kPumpParams);
@@ -519,14 +556,18 @@ static void ChaosRemote(uint32_t seed, int scale)
     CHECK(collisions == 0);
     CHECK(answeredTwice == 0);
     CHECK(badValues == 0);
+    // Every drop reaches the error handler (a dropped reply counts there too)
+    CHECK(dropped == 0 || s_threadDrops > 0);
 
     service.Stop();
     conns.clear();
     clients.clear();
     serviceThread.ExitThread();
     dmq::databus::DataBus::ResetForTesting();
+    CHECK(s_unexpectedErrors == 0);
     std::cout << "  remote: " << total << " requests from " << CLIENTS << " clients, "
-              << answeredFlood << " answered, " << dropped << " dropped by the service thread\n";
+              << answeredFlood << " answered, " << dropped << " dropped by the service thread ("
+              << s_threadDrops << " drops reported)\n";
 }
 
 // Tear down services and clients while requests are still queued on their
@@ -535,6 +576,7 @@ static void ChaosRemote(uint32_t seed, int scale)
 static void ChaosRemoteTeardown(uint32_t seed, int scale)
 {
     Watchdog wd("ChaosRemoteTeardown", 120s);
+    ChaosErrorScope errors;
     dmq::databus::DataBus::ResetForTesting();
     Rng r(seed ^ 0x7EA2u);
 
@@ -571,6 +613,7 @@ static void ChaosRemoteTeardown(uint32_t seed, int scale)
     serviceThread.ExitThread();
     clientThread.ExitThread();
     dmq::databus::DataBus::ResetForTesting();
+    CHECK(s_unexpectedErrors == 0);
     std::cout << "  remote teardown: " << 50 * scale << " service/client lifetimes under load, "
               << replies << " replies delivered\n";
 }
